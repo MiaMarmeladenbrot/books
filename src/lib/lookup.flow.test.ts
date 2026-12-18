@@ -22,13 +22,18 @@ interface Route {
   after?: number
 }
 
+vi.mock('./supabase', () => ({ accessToken: async () => 'token-of-a-reader' }))
+
 let asked: string[] = []
+let carried: { url: string; session: string | null }[] = []
 
 function catalogues(...routes: Route[]) {
   asked = []
+  carried = []
   vi.stubGlobal('fetch', async (target: string | URL, init?: RequestInit) => {
     const url = String(target)
     asked.push(url)
+    carried.push({ url, session: new Headers(init?.headers).get('Authorization') })
     const route = routes.find((entry) => url.includes(entry.when))
     if (!route) throw new Error(`no catalogue stubbed for ${url}`)
     if (route.after) {
@@ -225,6 +230,18 @@ describe('looking a title up', () => {
       { when: 'openlibrary.org/search.json', answer: OPENLIBRARY_SEARCH },
       { when: '/api/books', answer: GOOGLE_SEARCH }
     )
+
+  it('shows the session at our own door, and to no catalogue outside', async () => {
+    textSearch()
+    const lookupBooks = await freshLookup()
+
+    await lookupBooks('Tschick')
+
+    const ours = carried.filter((request) => request.url.includes('/api/books'))
+    const theirs = carried.filter((request) => !request.url.includes('/api/books'))
+    expect(ours.map((request) => request.session)).toEqual(['Bearer token-of-a-reader'])
+    expect(theirs.every((request) => request.session === null)).toBe(true)
+  })
 
   it('asks both DNB queries, OpenLibrary and Google, each with its own limit', async () => {
     textSearch()

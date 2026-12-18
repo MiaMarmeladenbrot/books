@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BookFormat } from '../types'
 import { looksLikeIsbn, pickIsbn, rankCandidates, type Candidate } from './lookup'
+
+vi.mock('./supabase', () => ({ accessToken: async () => null }))
 
 function book(title: string, authors: string[], details: Partial<Candidate> = {}): Candidate {
   return {
