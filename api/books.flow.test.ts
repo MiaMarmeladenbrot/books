@@ -1,11 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import handler from './books.ts'
 
+const PROJECT = 'https://project.test'
+const SIGNED_IN = 'token-of-a-reader'
+
+type Upstream = (target: string | URL, init?: RequestInit) => Promise<Response>
+
 let asked: string[] = []
+let vouchedFor: { token: string | null; apikey: string | null }[] = []
+let supabase: 'answers' | 'is down' = 'answers'
+
+function behindTheDoor(googleBooks: Upstream) {
+  asked = []
+  vouchedFor = []
+  vi.stubGlobal('fetch', async (target: string | URL, init?: RequestInit) => {
+    if (!String(target).startsWith(PROJECT)) return googleBooks(target, init)
+    if (supabase === 'is down') throw new TypeError('fetch failed')
+    const headers = new Headers(init?.headers)
+    const token = headers.get('Authorization')
+    vouchedFor.push({ token, apikey: headers.get('apikey') })
+    return new Response('{}', { status: token === `Bearer ${SIGNED_IN}` ? 200 : 401 })
+  })
+}
 
 function google(...answers: (object | number)[]) {
-  asked = []
-  vi.stubGlobal('fetch', async (target: string | URL) => {
+  behindTheDoor(async (target) => {
     asked.push(String(target))
     const answer = answers[Math.min(asked.length, answers.length) - 1] ?? { items: [] }
     if (typeof answer === 'number') return new Response('nope', { status: answer })
@@ -15,7 +34,12 @@ function google(...answers: (object | number)[]) {
 
 const sent = () => new URL(asked[0]).searchParams
 
-const books = (query: string) => handler(new Request(`http://localhost/api/books?${query}`))
+const books = (query: string, token: string | null = SIGNED_IN) =>
+  handler(
+    new Request(`http://localhost/api/books?${query}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }),
+  )
 
 const numbered = {
   items: [
@@ -31,12 +55,75 @@ const unnumbered = { items: [{ volumeInfo: { title: 'Mandorla amara' } }] }
 
 beforeEach(() => {
   vi.unstubAllGlobals()
+  supabase = 'answers'
   process.env.GOOGLE_BOOKS_API_KEY = 'test-key'
+  process.env.VITE_SUPABASE_URL = PROJECT
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'publishable-key'
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   delete process.env.GOOGLE_BOOKS_API_KEY
+  delete process.env.VITE_SUPABASE_URL
+  delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+})
+
+describe('who may ask Google Books through our own door', () => {
+  it('turns away whoever comes without a session, before Google hears of it', async () => {
+    google(numbered)
+
+    const answer = await books('q=Mandorla+amara', null)
+
+    expect(answer.status).toBe(401)
+    expect(vouchedFor).toEqual([])
+    expect(asked).toEqual([])
+  })
+
+  it('turns away a session Supabase does not know', async () => {
+    google(numbered)
+
+    const answer = await books('q=Mandorla+amara', 'made-up-token')
+
+    expect(answer.status).toBe(401)
+    expect(asked).toEqual([])
+  })
+
+  it('lets Supabase vouch for the session it was handed', async () => {
+    google(numbered)
+
+    const answer = await books('q=Mandorla+amara')
+
+    expect(answer.status).toBe(200)
+    expect(vouchedFor).toEqual([{ token: `Bearer ${SIGNED_IN}`, apikey: 'publishable-key' }])
+  })
+
+  it('stays shut when Supabase cannot be reached', async () => {
+    supabase = 'is down'
+    google(numbered)
+
+    const answer = await books('q=Mandorla+amara')
+
+    expect(answer.status).toBe(502)
+    expect(asked).toEqual([])
+  })
+
+  it('stays shut when it does not know which project to ask', async () => {
+    delete process.env.VITE_SUPABASE_URL
+    google(numbered)
+
+    const answer = await books('q=Mandorla+amara')
+
+    expect(answer.status).toBe(503)
+    expect(asked).toEqual([])
+  })
+
+  it('cuts a question that is longer than any title', async () => {
+    google()
+
+    await books(`q=${'a'.repeat(500)}`)
+
+    expect(sent().get('q')).toHaveLength(200)
+  })
 })
 
 describe('asking Google Books through our own door', () => {
@@ -96,12 +183,12 @@ describe('asking Google Books through our own door', () => {
     expect(sent().get('maxResults')).toBe('3')
   })
 
-  it('lets every visitor share the answer for an hour', async () => {
+  it('lets a reader keep the answer for an hour, and shares it with nobody else', async () => {
     google(numbered)
 
     const answer = await books('q=Mandorla+amara')
 
-    expect(answer.headers.get('Cache-Control')).toContain('s-maxage=3600')
+    expect(answer.headers.get('Cache-Control')).toBe('private, max-age=3600')
   })
 
   it('asks once more when Google left every ISBN out of a title search', async () => {
@@ -135,8 +222,7 @@ describe('asking Google Books through our own door', () => {
 
   it('does not ask again when the first answer took too long for a second one', async () => {
     vi.useFakeTimers()
-    asked = []
-    vi.stubGlobal('fetch', async (target: string | URL) => {
+    behindTheDoor(async (target) => {
       asked.push(String(target))
       await new Promise((resolve) => setTimeout(resolve, 3000))
       return new Response(JSON.stringify(unnumbered), { status: 200 })
@@ -155,7 +241,7 @@ describe('asking Google Books through our own door', () => {
     vi.useFakeTimers()
     let abortedAt: number | null = null
     const started = Date.now()
-    vi.stubGlobal('fetch', (_target: string | URL, init?: RequestInit) => {
+    behindTheDoor((_target, init) => {
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => {
           abortedAt = Date.now() - started
