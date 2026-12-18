@@ -14,6 +14,7 @@ import { m } from './paraglide/messages.js'
 import { Login } from './pages/Login'
 import { Shelf } from './pages/Shelf'
 import { BookDetail } from './pages/BookDetail'
+import { NotFound } from './pages/NotFound'
 
 const Stats = lazy(() => import('./pages/Stats').then((module) => ({ default: module.Stats })))
 const BookForm = lazy(() =>
@@ -78,6 +79,7 @@ function Shell() {
             <Route index element={<Shelf />} />
             <Route path="statistik" element={<Stats />} />
             <Route path="profil" element={<Profile />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="buch/suchen" element={<BookSearch />} />
           <Route path="buch/neu" element={<BookForm />} />

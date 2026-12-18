@@ -354,5 +354,9 @@
   "crash_body": "I tuoi libri sono al sicuro, non preoccuparti. Basta ricaricare.",
   "crash_reload": "Ricarica",
 
+  "not_found_title": "Un refsuo?",
+  "not_found_body": "A questo indirizzo non si trova nulla sullo scaffale. Forse hai sbagliato a digitare, oppure la pagina non esiste.",
+  "not_found_action": "Torna allo scaffale",
+
   "date_since": "dal {date}"
 }

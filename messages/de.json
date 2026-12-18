@@ -354,5 +354,9 @@
   "crash_body": "Deine Bücher sind sicher, keine Sorge. Ein Neuladen hilft.",
   "crash_reload": "Neu laden",
 
+  "not_found_title": "Buchstabnedreher?",
+  "not_found_body": "Unter dieser Adresse lässt sich im Regal nichts finden. Vielleicht hast du dich vertippt, oder die Seite existiert nicht.",
+  "not_found_action": "Zum Regal",
+
   "date_since": "seit {date}"
 }

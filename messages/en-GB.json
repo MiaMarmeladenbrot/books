@@ -354,5 +354,9 @@
   "crash_body": "Your books are safe, don't worry. A reload will sort it out.",
   "crash_reload": "Reload",
 
+  "not_found_title": "A mispirnt?",
+  "not_found_body": "Nothing can be found on the shelf at this address. Perhaps you mistyped it, or the page does not exist.",
+  "not_found_action": "Back to the shelf",
+
   "date_since": "since {date}"
 }
