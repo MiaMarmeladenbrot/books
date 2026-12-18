@@ -57,7 +57,10 @@ function serveApiRoutesInDevelopment(mode: string) {
           try {
             const module = await server.ssrLoadModule(`/api/${route}.ts`)
             const url = new URL(request.originalUrl ?? '/', 'http://localhost')
-            const result: Response = await module.default(new Request(url))
+            const { authorization } = request.headers
+            const result: Response = await module.default(
+              new Request(url, { headers: authorization ? { authorization } : undefined }),
+            )
             response.statusCode = result.status
             result.headers.forEach((value, key) => response.setHeader(key, value))
             response.setHeader('Cache-Control', 'no-store')

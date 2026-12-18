@@ -25,6 +25,11 @@ export const auth = new AuthClient({
   flowType: 'implicit',
 })
 
+export async function accessToken() {
+  const { data } = await auth.getSession()
+  return data.session?.access_token ?? null
+}
+
 const asCurrentUser: typeof fetch = async (input, init) => {
   const { data } = await auth.getSession()
   const headers = new Headers(init?.headers)

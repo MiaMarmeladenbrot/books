@@ -1,6 +1,7 @@
 import { BookFormat } from '../types'
 import { cleanSeries } from '../../api/_imprint'
 import { coverForIsbn } from './coverEndpoint'
+import { accessToken } from './supabase'
 
 const DNB_ENDPOINT = 'https://services.dnb.de/sru/dnb'
 const OPENLIBRARY_SEARCH = 'https://openlibrary.org/search.json'
@@ -20,11 +21,11 @@ const COLLECT_WINDOW = 1500
 
 class CatalogueUnavailable extends Error {}
 
-async function fetchCatalogue(url: string, timeout = REQUEST_TIMEOUT) {
+async function fetchCatalogue(url: string, timeout = REQUEST_TIMEOUT, headers?: HeadersInit) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
-    const response = await fetch(url, { signal: controller.signal })
+    const response = await fetch(url, { signal: controller.signal, headers })
     if (!response.ok) throw new CatalogueUnavailable(String(response.status))
     return response
   } catch {
@@ -445,7 +446,12 @@ function googleCandidate(volume: GoogleVolume, isbn: string | null): Candidate {
 }
 
 async function askGoogle(parameters: URLSearchParams, timeout: number) {
-  const response = await fetchCatalogue(`${GOOGLE_BOOKS}?${parameters}`, timeout)
+  const token = await accessToken()
+  const response = await fetchCatalogue(
+    `${GOOGLE_BOOKS}?${parameters}`,
+    timeout,
+    token ? { Authorization: `Bearer ${token}` } : undefined,
+  )
   const items: { volumeInfo?: GoogleVolume }[] = (await response.json()).items ?? []
   return items.map((item) => item.volumeInfo ?? {})
 }

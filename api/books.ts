@@ -7,6 +7,7 @@ const FIELDS =
 const UPSTREAM_BUDGET = 3500
 const WORTH_ASKING_AGAIN = 1000
 const MAX_RESULTS = 10
+const LONGEST_QUESTION = 200
 
 interface Answer {
   items?: { volumeInfo?: { industryIdentifiers?: unknown[] } }[]
@@ -30,17 +31,46 @@ async function ask(asked: URLSearchParams, deadline: number): Promise<Answer | n
   }
 }
 
+async function turnedAway(request: Request, deadline: number) {
+  const token = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1]
+  if (!token) return new Response('nicht angemeldet', { status: 401 })
+
+  const project = process.env.VITE_SUPABASE_URL
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  if (!project || !publishableKey) {
+    return new Response('Anmeldung lässt sich nicht prüfen', { status: 503 })
+  }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), deadline - Date.now())
+  try {
+    const response = await fetch(new URL('auth/v1/user', project), {
+      headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+    return response.ok ? null : new Response('nicht angemeldet', { status: 401 })
+  } catch {
+    return new Response('Anmeldung lässt sich nicht prüfen', { status: 502 })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export default async function handler(request: Request) {
   const parameters = new URL(request.url).searchParams
   const raw = (parameters.get('isbn') ?? '').replace(/[^0-9Xx]/g, '')
   const isbn = raw.length === 10 || raw.length === 13 ? raw : null
-  const text = (parameters.get('q') ?? '').trim()
+  const text = (parameters.get('q') ?? '').trim().slice(0, LONGEST_QUESTION)
   if (!isbn && !text) {
     return new Response('isbn oder q fehlt', { status: 400 })
   }
 
+  const deadline = Date.now() + UPSTREAM_BUDGET
+  const refusal = await turnedAway(request, deadline)
+  if (refusal) return refusal
+
   const key = process.env.GOOGLE_BOOKS_API_KEY
-  if (!key) return new Response('GOOGLE_BOOKS_API_KEY fehlt', { status: 503 })
+  if (!key) return new Response('Der Katalog ist nicht eingerichtet', { status: 503 })
 
   const wanted = Number(parameters.get('limit') ?? '')
   const limit = Number.isInteger(wanted) && wanted > 0 ? Math.min(wanted, MAX_RESULTS) : MAX_RESULTS
@@ -52,7 +82,6 @@ export default async function handler(request: Request) {
     key,
   })
 
-  const deadline = Date.now() + UPSTREAM_BUDGET
   let answer = await ask(asked, deadline)
   const timeLeft = deadline - Date.now()
   if (answer && !isbn && lacksEveryIsbn(answer) && timeLeft >= WORTH_ASKING_AGAIN) {
@@ -63,7 +92,7 @@ export default async function handler(request: Request) {
   return new Response(JSON.stringify(answer), {
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+      'Cache-Control': 'private, max-age=3600',
     },
   })
 }
